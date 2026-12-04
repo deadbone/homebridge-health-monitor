@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.5
+
+**English**
+
+- Declare HAP transport in the npm manifest for Homebridge verification.
+
+**Français**
+
+- Déclarer le protocole HAP dans le manifeste npm pour la vérification Homebridge.
+
 ## 0.3.4
 
 **English**
