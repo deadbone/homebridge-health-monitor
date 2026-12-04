@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.3
+
+**English**
+
+- Recognize ciao mDNS socket warnings and structured Node.js exceptions and system errors in plain-text logs. Explicit severity markers take priority, and ANSI severity remains a fallback.
+- With grouping enabled by default, trigger an alert when one group reaches its threshold within `repeatWindowSeconds`. Each group shares the same source, severity and message after trimming surrounding whitespace.
+- Use timestamps from the log when available and the time of the scan for lines without a recognized timestamp. Set `groupRepeatedErrors` to `false` to count all eligible anomalies in `analysisWindowSeconds`.
+
+**Français**
+
+- Détecter en texte brut les avertissements de socket mDNS de ciao ainsi que les exceptions et erreurs système structurées de Node.js. Donner la priorité au niveau explicite et utiliser la couleur ANSI en dernier recours.
+- Avec le regroupement activé par défaut, déclencher l’alerte lorsqu’un groupe atteint son seuil dans `repeatWindowSeconds`. Les lignes d’un groupe ont la même source, le même niveau et le même message après retrait des espaces aux extrémités.
+- Utiliser l’horodatage du journal quand il est reconnu et l’heure de lecture sinon. Régler `groupRepeatedErrors` sur `false` pour compter toutes les anomalies admissibles dans `analysisWindowSeconds`.
+
 ## 0.3.3-beta.1
 
 **English**
