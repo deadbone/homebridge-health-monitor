@@ -4,7 +4,7 @@
 
 Homebridge Health Monitor watches the configured Homebridge log file and exposes a HomeKit sensor named `Homebridge Health Monitor`.
 
-When enough new anomalies are detected inside the rolling analysis window, the HomeKit sensor changes to its alert state. After the configured reset delay passes without a new anomaly, the sensor returns to normal.
+By default, the HomeKit sensor changes to its alert state when one anomaly reaches the configured threshold within the rolling repetition window. After the configured reset delay passes without a new anomaly, the sensor returns to normal.
 
 The plugin is intentionally small. It reads only the configured Homebridge log file, starts at the end of the file, ignores old lines, never writes to the log, never calls Homebridge UI private APIs, never reads system or Docker logs, and never executes system commands.
 
@@ -152,25 +152,25 @@ The sensor alert starts inactive after restart and reacts only to new anomalies.
 
 ## Diagnostics and optional warning sensor
 
-An **error detected** is one new line with an explicit ERROR level or a native Homebridge red message. A **repeated error** is the same trimmed message from the same identified source within `repeatWindowSeconds`; numbers, device IDs and embedded values are not generalized. A **monitoring outage** means the reader cannot observe the file; it is not proof of an error in another plugin and is not a healthy state.
+Explicit levels such as `[ERROR]`, `[WARN]`, `ERROR:` and `WARN:` take priority. In plain text, the monitor also recognizes structured Node.js exception headers and system errors, plus ciao mDNS socket messages as warnings. It uses native Homebridge red and yellow ANSI severity as a fallback. Source labels come from log prefixes, with `ciao` used for its mDNS socket warning when the source is missing. Ambiguous or unidentified sources use `unknown`.
 
-Structured prefix levels `[ERROR]`, `[WARN]`, `[WARNING]`, `ERROR:` and `WARN:` take priority over message words and ANSI colors. Native Homebridge red/yellow message wrappers are recognized. INFO/DEBUG messages mentioning “error” are ignored. Source names are labels from leading log prefixes, not verified npm package identities. Ambiguous/missing sources are `unknown`; they are never assigned to another plugin or grouped as a known source. Custom platform prefixes are excluded to prevent feedback loops.
+With `groupRepeatedErrors` enabled, a group shares the same source, severity and trimmed message. A single group has to reach the applicable threshold within `repeatWindowSeconds`. Device IDs and other values remain part of the message. Identical recognized messages without a source can count toward the sensor threshold as an `unknown` group. If grouping is disabled, all eligible anomalies count in `analysisWindowSeconds`. The windows use the log timestamp when available and the time of the scan otherwise.
 
 Local diagnostics contain per-source error/warning counts, last observed error, last occurrence, maximum identical-error count, and HEALTHY/WARNING/CRITICAL/UNKNOWN. HEALTHY only means no anomaly was observed recently; it does not prove that the plugin works. UNKNOWN applies to unavailable monitoring and unidentified sources. Warnings remain in local diagnostics/history even when `monitorWarnings` is false. The diagnostics are internal snapshots, not a new web endpoint or an accessory per plugin.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `groupRepeatedErrors` | `true` | Group identical errors from one identified source |
-| `repeatWindowSeconds` | `120` | Repetition window, 10–86400 seconds |
-| `pluginErrorThreshold` | `15` | Critical error count per source in the analysis window, or identical-error count in the repetition window; 1–10000 |
+| `groupRepeatedErrors` | `true` | Apply thresholds per repeated anomaly group |
+| `repeatWindowSeconds` | `120` | Rolling window for repeated anomalies, 10–86400 seconds |
+| `pluginErrorThreshold` | `15` | Critical threshold per error group from an identified source, or total errors per identified source when grouping is off, 1–10000 |
 | `reconnectIntervalSeconds` | `10` | Retry delay during outages, 1–3600 seconds |
 | `historyLimit` | `50` | Maximum history records, 1–1000 |
 | `errorSensorType` | `contact` | Main sensor type, `contact` or `leak` |
 | `separateWarningSensor` | `false` | Optional second sensor for warnings |
 | `warningSensorType` | `contact` | Separate warning sensor type, `contact` or `leak` |
-| `warningThreshold` | `5` | Separate warning threshold in the analysis window, 1–10000 |
+| `warningThreshold` | `5` | Separate warning sensor threshold, 1–10000 |
 
-With `separateWarningSensor: false`, existing `errorThreshold`/`monitorWarnings` behavior is retained. With `true`, the original sensor counts errors only and **Homebridge Health Warnings** counts WARN/WARNING independently of `monitorWarnings`. Each alert has its own quiet period using `resetAfterSeconds`. The UUID depends on the selected type. Explicitly selecting `leak` retains the legacy UUID for that sensor. Disabling the option removes only the optional warning accessory; any automations targeting that accessory must then be recreated if it is enabled again.
+With `separateWarningSensor: false`, `monitorWarnings` controls whether the main sensor also counts warnings. With `true`, the main sensor counts errors only and **Homebridge Health Warnings** counts warnings independently of `monitorWarnings`. Each alert has its own quiet period using `resetAfterSeconds`. The UUID depends on the selected type. Explicitly selecting `leak` retains the legacy UUID for that sensor. Disabling the option removes only the optional warning accessory; any automations targeting that accessory must then be recreated if it is enabled again.
 
 `StatusActive` reports whether monitoring is operational. `StatusFault` reports unavailable/reconnecting monitoring, independently of `LeakDetected`. Disabled monitoring has StatusActive=false without claiming a reader fault. The four detailed monitoring states stay in internal diagnostics; Apple Home may not display optional characteristics consistently. No log message or source name is sent to HomeKit.
 
@@ -179,7 +179,7 @@ History schema version 1 remains readable, including older records without occur
 ## Monitoring limits
 
 - **The plugin cannot detect the complete shutdown/crash of its own Homebridge process.** It stops with that process. Apple Home may show an unreachable bridge, but no new plugin alert can be emitted.
-- Logs that lose both ANSI severity colors and explicit level fields cannot be classified reliably. Unmarked messages and multiline continuations are not guessed to be errors.
+- Plain-text lines without a recognizable severity or error format remain unclassified. Multiline stack entries do not add another occurrence of the same error.
 - Initial startup ignores existing lines and incomplete preexisting lines. Rotation drains the old descriptor, then reads the replacement from the beginning on the next cycle. Temporary disappearance preserves the old descriptor for recovery.
 - In-place truncation is detected when the size falls below the read offset. A truncate-and-regrow operation between polls on the same inode, multiple rapid rotations, or late writes to an already drained rotated file can lose observations. No polling reader can reconstruct overwritten bytes.
 - Processing is bounded to 1 MiB per cycle, 64 Ki characters per line (oversized lines are discarded), 10000 recent events and 256 identified source labels. Excess source labels become unknown. A burst exceeding these bounds can delay or undercount diagnostics. History files above 8 MiB are discarded with a warning.
@@ -243,7 +243,7 @@ The plugin is designed with Homebridge Verified expectations in mind, but this R
 
 Homebridge Health Monitor surveille le fichier de log Homebridge configuré et expose un capteur HomeKit nommé `Homebridge Health Monitor`.
 
-Lorsqu'un nombre suffisant d'anomalies nouvelles est détecté dans la fenêtre d'analyse, le capteur passe en état d’alerte. Après une durée configurable sans nouvelle anomalie, le capteur revient automatiquement à l'état normal.
+Par défaut, le capteur passe en état d’alerte lorsqu’une même anomalie atteint le seuil configuré dans la fenêtre glissante des répétitions. Après une durée configurable sans nouvelle anomalie, le capteur revient automatiquement à l’état normal.
 
 Le plugin reste volontairement simple. Il lit uniquement le fichier de log Homebridge configuré, démarre à la fin du fichier, ignore les anciennes lignes, ne modifie jamais le log, n'utilise aucune API privée de Homebridge UI, ne lit pas les logs système ou Docker, et n'exécute aucune commande système.
 
@@ -391,25 +391,25 @@ L’alerte du capteur est inactive au redémarrage et ne réagit qu’aux nouvel
 
 ## Diagnostic et capteur d’avertissements optionnel
 
-Une **erreur détectée** est une nouvelle ligne de niveau ERROR explicite ou un message natif Homebridge rouge. Une **erreur répétitive** est le même message, après retrait des espaces aux extrémités, émis par une même source identifiée dans `repeatWindowSeconds`. Les nombres et identifiants restent distincts. Une **perte de surveillance** signifie que le fichier ne peut plus être observé : elle ne prouve ni une panne d’un autre plugin ni son bon fonctionnement.
+Les niveaux explicites comme `[ERROR]`, `[WARN]`, `ERROR:` et `WARN:` sont prioritaires. En texte brut, le moniteur reconnaît aussi les en-têtes d’exceptions et les erreurs système structurées de Node.js, ainsi que les messages de socket mDNS de ciao au niveau avertissement. Il utilise en dernier recours les couleurs ANSI rouge et jaune de Homebridge. Le préfixe du journal fournit la source. Pour un avertissement mDNS émis par ciao sans préfixe de source, le moniteur utilise `ciao`. Les sources ambiguës ou non identifiées sont indiquées par `unknown`.
 
-Les niveaux en préfixe `[ERROR]`, `[WARN]`, `[WARNING]`, `ERROR:` et `WARN:` sont prioritaires sur les mots du message et les couleurs ANSI. Les messages natifs rouges/jaunes sont reconnus. Un message INFO/DEBUG contenant « error » est ignoré. La source est le libellé du préfixe, pas une identité npm vérifiée. Une source absente ou ambiguë devient `unknown` ; elle n’est pas attribuée arbitrairement ni regroupée avec une source connue. Le préfixe personnalisé du moniteur est exclu pour éviter les boucles.
+Lorsque `groupRepeatedErrors` est activé, un groupe rassemble les anomalies de même source, de même niveau et au texte identique après retrait des espaces aux extrémités. Un seul groupe doit atteindre le seuil applicable dans `repeatWindowSeconds`. Les identifiants d’appareils et les autres valeurs restent dans le texte comparé. Les anomalies identiques reconnues sans source peuvent atteindre le seuil du capteur dans un groupe `unknown`. Lorsque le regroupement est désactivé, toutes les anomalies admissibles sont comptées dans `analysisWindowSeconds`. Les fenêtres utilisent l’horodatage du journal quand il est reconnu, ou l’heure de lecture de la ligne.
 
 Les diagnostics internes conservent, par source, les compteurs d’erreurs et d’avertissements, la dernière erreur observée, la dernière occurrence, le maximum d’erreurs identiques et l’état HEALTHY/WARNING/CRITICAL/UNKNOWN. HEALTHY signifie uniquement qu’aucune anomalie récente n’a été observée. UNKNOWN correspond à une surveillance indisponible ou une source inconnue. Les avertissements restent dans les diagnostics et l’historique même si `monitorWarnings` est faux. Aucun endpoint web ni accessoire par plugin n’est créé.
 
 | Paramètre | Défaut | Signification |
 | --- | --- | --- |
-| `groupRepeatedErrors` | `true` | Regrouper les erreurs identiques d’une source identifiée |
-| `repeatWindowSeconds` | `120` | Fenêtre des répétitions, 10–86400 secondes |
-| `pluginErrorThreshold` | `15` | Seuil critique d’erreurs par source dans la fenêtre d’analyse, ou d’erreurs identiques dans la fenêtre des répétitions ; 1–10000 |
+| `groupRepeatedErrors` | `true` | Appliquer les seuils à chaque groupe d’anomalies répétées |
+| `repeatWindowSeconds` | `120` | Fenêtre glissante des anomalies répétées, 10–86400 secondes |
+| `pluginErrorThreshold` | `15` | Seuil critique par groupe d’erreurs d’une source identifiée, ou total d’erreurs par source identifiée si le regroupement est désactivé, 1–10000 |
 | `reconnectIntervalSeconds` | `10` | Délai entre tentatives en cas de panne, 1–3600 secondes |
 | `historyLimit` | `50` | Nombre maximal d’entrées d’historique, 1–1000 |
 | `errorSensorType` | `contact` | Type du capteur principal, `contact` ou `leak` |
 | `separateWarningSensor` | `false` | Ajouter un second capteur pour les avertissements |
 | `warningSensorType` | `contact` | Type du capteur d’avertissements séparé, `contact` ou `leak` |
-| `warningThreshold` | `5` | Seuil du capteur d’avertissements dans la fenêtre d’analyse, 1–10000 |
+| `warningThreshold` | `5` | Seuil du capteur d’avertissements séparé, 1–10000 |
 
-Avec `separateWarningSensor: false`, le fonctionnement existant de `errorThreshold`/`monitorWarnings` est conservé. Avec `true`, le capteur existant compte uniquement les erreurs et **Homebridge Health Warnings** compte les WARN/WARNING indépendamment de `monitorWarnings`. Les périodes calmes sont indépendantes, avec le même délai `resetAfterSeconds`. L’UUID dépend du type choisi. La sélection explicite de `leak` conserve l’UUID historique du capteur concerné. Désactiver l’option retire le capteur d’avertissements ; ses automatisations devront être recréées s’il est réactivé.
+Avec `separateWarningSensor: false`, `monitorWarnings` détermine si le capteur principal compte aussi les avertissements. Avec `true`, le capteur principal compte uniquement les erreurs et **Homebridge Health Warnings** compte les avertissements indépendamment de `monitorWarnings`. Les périodes calmes sont indépendantes, avec le même délai `resetAfterSeconds`. L’UUID dépend du type choisi. La sélection explicite de `leak` conserve l’UUID historique du capteur concerné. Désactiver l’option retire le capteur d’avertissements ; ses automatisations devront être recréées s’il est réactivé.
 
 `StatusActive` indique si la surveillance est opérationnelle. `StatusFault` signale une surveillance indisponible/en reconnexion, indépendamment de `LeakDetected`. Une surveillance désactivée a StatusActive=false, sans prétendre à une panne de lecture. Les quatre états détaillés restent internes ; Apple Maison n’affiche pas nécessairement toutes les caractéristiques optionnelles. Aucun message ni nom de source issu des logs n’est envoyé à HomeKit.
 
@@ -418,7 +418,7 @@ L’historique conserve le schéma version 1 et lit les anciens enregistrements 
 ## Limites de surveillance
 
 - **Le plugin ne peut pas détecter l’arrêt complet ou le crash de son propre processus Homebridge.** Il s’arrête avec lui. Maison peut afficher un pont injoignable, mais le plugin ne peut plus émettre d’alerte.
-- Un log ayant perdu à la fois ses couleurs ANSI et ses niveaux explicites ne permet pas une classification fiable. Les messages sans niveau et les continuations multilignes ne sont pas arbitrairement classés comme erreurs.
+- Les lignes en texte brut sans niveau ni format d’erreur reconnaissable restent sans catégorie. Les lignes d’une trace d’exécution n’ajoutent aucun comptage de l’erreur correspondante.
 - Au démarrage, les anciennes lignes, y compris une ligne incomplète, sont ignorées. Une rotation termine la lecture de l’ancien descripteur puis lit le nouveau fichier depuis le début au cycle suivant. Une disparition temporaire conserve l’ancien descripteur.
 - Une troncature sur place est détectée si la taille passe sous l’offset lu. Une troncature suivie d’une croissance entre deux lectures sur le même inode, plusieurs rotations rapides ou des écritures tardives dans un fichier déjà drainé peuvent perdre des observations. Les octets écrasés ne peuvent pas être reconstruits.
 - Limites : 1 Mio par cycle, 64 K caractères par ligne (les lignes trop longues sont ignorées), 10000 événements récents et 256 sources identifiées. Les sources supplémentaires deviennent inconnues. Une rafale dépassant ces bornes peut retarder ou sous-estimer les diagnostics. Un historique de plus de 8 Mio est ignoré avec avertissement.

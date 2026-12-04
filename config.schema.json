@@ -27,7 +27,7 @@
         "default": 3,
         "minimum": 1,
         "maximum": 10000,
-        "description": "Number of counted anomalies inside the analysis window required to trigger the main sensor."
+        "description": "Number of eligible occurrences required to trigger the main sensor. With grouping enabled, one anomaly group must reach this count in the repetition window."
       },
       "errorSensorType": {
         "title": "Main Sensor Type (Errors)",
@@ -45,7 +45,7 @@
         "default": 300,
         "minimum": 10,
         "maximum": 86400,
-        "description": "Rolling time window, in seconds, used to count anomalies."
+        "description": "Rolling window in seconds for recent diagnostics and for alert thresholds when grouping is off."
       },
       "resetAfterSeconds": {
         "title": "Automatic Reset Delay",
@@ -75,18 +75,18 @@
         "default": false
       },
       "groupRepeatedErrors": {
-        "title": "Group Repeated Errors",
+        "title": "Group Repeated Anomalies",
         "type": "boolean",
         "default": true,
-        "description": "Group identical trimmed error messages from the same identified source. Distinct IDs and numbers remain distinct."
+        "description": "Apply thresholds to matching source, severity and trimmed message within the repetition window. Turn off to count all eligible anomalies in the analysis window."
       },
       "repeatWindowSeconds": {
-        "title": "Repeated Error Window",
+        "title": "Repeated Anomaly Window",
         "type": "integer",
         "default": 120,
         "minimum": 10,
         "maximum": 86400,
-        "description": "Rolling window in seconds for repeated errors."
+        "description": "Rolling window in seconds for repeated anomaly groups."
       },
       "pluginErrorThreshold": {
         "title": "Critical Errors Per Plugin",
@@ -94,7 +94,7 @@
         "default": 15,
         "minimum": 1,
         "maximum": 10000,
-        "description": "Trigger the error/global alert when one identified source reaches this many errors in the analysis window or identical errors in the repeated error window."
+        "description": "Trigger the main alert when an error group from an identified source reaches this count. With grouping off, this applies to total errors per identified source in the analysis window."
       },
       "reconnectIntervalSeconds": {
         "title": "Log Reconnection Interval",
@@ -134,7 +134,7 @@
         "default": 5,
         "minimum": 1,
         "maximum": 10000,
-        "description": "Warnings in the analysis window required to activate the optional separate warning sensor."
+        "description": "Number of warning occurrences required to activate the separate sensor. With grouping enabled, one warning group must reach this count in the repetition window."
       },
       "exposeTestSwitches": {
         "title": "Expose HomeKit Test Switches",

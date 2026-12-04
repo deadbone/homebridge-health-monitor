@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { stripVTControlCharacters } from 'node:util';
+import { getSystemErrorMap, stripVTControlCharacters } from 'node:util';
 import type { NormalizedPlatformConfig } from '../config/types.js';
 
 export type AnomalySeverity = 'error' | 'warning';
@@ -30,6 +30,7 @@ export interface PluginDiagnostic {
 export interface HealthSnapshot {
   readonly anomalyCount: number;
   readonly alertActive: boolean;
+  readonly warningAlertActive: boolean;
   readonly anomalies: readonly LogAnomaly[];
   readonly lastAnomaly: LogAnomaly | undefined;
   readonly plugins: readonly PluginDiagnostic[];
@@ -37,6 +38,10 @@ export interface HealthSnapshot {
 
 const LEVEL = /^(ERROR|WARN|WARNING|INFO|DEBUG|TRACE|SUCCESS)$/i;
 const SELF = /^(homebridge-health-monitor|healthmonitor|homebridge health monitor)$/i;
+const CIAO_SOCKET_WARNING = /^Encountered MDNS socket error on socket '[^']+' : \S/;
+const NODE_EXCEPTION = /^(?:AggregateError|AssertionError|EvalError|RangeError|ReferenceError|SyntaxError|TypeError|URIError|Error(?= \[))(?: \[[A-Z0-9_]+])?:(?:\s|$)/;
+const EMBEDDED_SYSTEM_ERROR = /(?::|\s-)\s+Error:\s+(?:[a-z][a-zA-Z0-9_]*\s+)?(E[A-Z0-9_]+)(?=\s|$)/;
+const SYSTEM_ERROR_CODES = new Set(Array.from(getSystemErrorMap().values(), ([code]) => code));
 const MAX_EVENTS = 10000;
 const MAX_PLUGINS = 256;
 
@@ -62,31 +67,33 @@ export class LogAnalyzer {
       }
     }
     this.prune(now);
-    if (!parsed.severity || (parsed.loggedAt !== undefined && parsed.loggedAt < now - this.config.analysisWindowSeconds * 1000)) {
+    const timestamp = Math.min(now, parsed.loggedAt ?? now);
+    if (!parsed.severity || timestamp < this.retentionCutoff(now)) {
       return undefined;
     }
     // Hash the unredacted message: different credentials/IDs must not silently merge.
     const groupKey = createHash('sha256').update(JSON.stringify([
-      parsed.pluginName, parsed.severity, parsed.message.trim(),
+      parsed.signatureSource, parsed.severity, parsed.message.trim(),
     ])).digest('hex');
-    const related = this.config.groupRepeatedErrors && parsed.pluginName !== 'unknown' && parsed.severity === 'error'
-      ? this.anomalies.filter((item) => item.groupKey === groupKey && item.timestamp >= now - this.config.repeatWindowSeconds * 1000)
+    const repeatCutoff = now - this.config.repeatWindowSeconds * 1000;
+    const related = this.config.groupRepeatedErrors && timestamp >= repeatCutoff
+      ? this.anomalies.filter((item) => item.groupKey === groupKey && item.timestamp >= repeatCutoff)
       : [];
     const anomaly: LogAnomaly = {
-      timestamp: now,
+      timestamp,
       severity: parsed.severity,
       pluginName: parsed.pluginName,
       message: sanitizeMessage(parsed.message),
       line: '', // Raw log lines are deliberately not retained.
       groupKey,
       occurrences: related.length + 1,
-      firstOccurrence: related[0]?.timestamp ?? now,
-      lastOccurrence: now,
+      firstOccurrence: related.reduce((first, item) => Math.min(first, item.timestamp), timestamp),
+      lastOccurrence: related.reduce((last, item) => Math.max(last, item.timestamp), timestamp),
     };
     const previous = this.plugins.get(parsed.pluginName);
     this.plugins.set(parsed.pluginName, {
       lastError: anomaly.severity === 'error' ? anomaly.message : previous?.lastError,
-      lastOccurrence: now,
+      lastOccurrence: Math.max(previous?.lastOccurrence ?? timestamp, timestamp),
     });
     this.anomalies.push(anomaly);
     this.prune(now);
@@ -100,19 +107,16 @@ export class LogAnalyzer {
   public snapshot(now = Date.now(), operational = true): HealthSnapshot {
     this.prune(now);
     const recent = this.anomalies.filter((item) => item.timestamp >= now - this.config.analysisWindowSeconds * 1000);
-    const counted = recent.filter((item) => item.severity === 'error' || (this.config.monitorWarnings && !this.config.separateWarningSensor));
+    const includeWarnings = this.config.monitorWarnings && !this.config.separateWarningSensor;
+    const counted = recent.filter((item) => item.severity === 'error' || includeWarnings);
+    const repetitions = this.config.groupRepeatedErrors ? this.countRepetitions(now) : undefined;
+    const mainCount = repetitions ? Math.max(repetitions.errorCount, includeWarnings ? repetitions.warningCount : 0) : counted.length;
+    const warningCount = repetitions?.warningCount ?? recent.filter((item) => item.severity === 'warning').length;
     const plugins = [...this.plugins.keys()].map((pluginName): PluginDiagnostic => {
       const events = recent.filter((item) => item.pluginName === pluginName);
       const errors = events.filter((item) => item.severity === 'error');
-      const groups = new Map<string, number>();
-      if (this.config.groupRepeatedErrors && pluginName !== 'unknown') {
-        for (const item of this.anomalies) {
-          if (item.pluginName === pluginName && item.severity === 'error' && item.groupKey && item.timestamp >= now - this.config.repeatWindowSeconds * 1000) {
-            groups.set(item.groupKey, (groups.get(item.groupKey) ?? 0) + 1);
-          }
-        }
-      }
-      const repeatedErrorCount = Math.max(0, ...groups.values());
+      const repeatedErrorCount = repetitions?.pluginErrors.get(pluginName) ?? 0;
+      const criticalErrorCount = repetitions ? repeatedErrorCount : errors.length;
       return {
         pluginName,
         errorCount: errors.length,
@@ -121,27 +125,60 @@ export class LogAnalyzer {
         lastOccurrence: this.plugins.get(pluginName)?.lastOccurrence,
         repeatedErrorCount: repeatedErrorCount > 1 ? repeatedErrorCount : 0,
         severity: !operational || pluginName === 'unknown' ? 'UNKNOWN'
-          : errors.length >= this.config.pluginErrorThreshold || repeatedErrorCount >= this.config.pluginErrorThreshold ? 'CRITICAL'
+          : criticalErrorCount >= this.config.pluginErrorThreshold ? 'CRITICAL'
             : events.length > 0 ? 'WARNING' : 'HEALTHY',
       };
     });
     return {
       anomalyCount: counted.length,
-      alertActive: counted.length >= this.config.errorThreshold || plugins.some((plugin) => plugin.severity === 'CRITICAL'),
+      alertActive: mainCount >= this.config.errorThreshold || plugins.some((plugin) => plugin.severity === 'CRITICAL'),
+      warningAlertActive: this.config.separateWarningSensor && warningCount >= this.config.warningThreshold,
       anomalies: [...recent],
       lastAnomaly: counted.at(-1),
       plugins,
     };
   }
 
+  private countRepetitions(now: number): { errorCount: number; warningCount: number; pluginErrors: Map<string, number> } {
+    const cutoff = now - this.config.repeatWindowSeconds * 1000;
+    const groups = new Map<string, number>();
+    const pluginErrors = new Map<string, number>();
+    let errorCount = 0;
+    let warningCount = 0;
+
+    for (const item of this.anomalies) {
+      if (!item.groupKey || item.timestamp < cutoff) {
+        continue;
+      }
+      const count = (groups.get(item.groupKey) ?? 0) + 1;
+      groups.set(item.groupKey, count);
+      if (item.severity === 'warning') {
+        warningCount = Math.max(warningCount, count);
+      } else {
+        errorCount = Math.max(errorCount, count);
+        if (item.pluginName && item.pluginName !== 'unknown') {
+          pluginErrors.set(item.pluginName, Math.max(pluginErrors.get(item.pluginName) ?? 0, count));
+        }
+      }
+    }
+    return { errorCount, warningCount, pluginErrors };
+  }
+
+  private retentionCutoff(now: number): number {
+    const { analysisWindowSeconds, groupRepeatedErrors, repeatWindowSeconds } = this.config;
+    const retentionSeconds = groupRepeatedErrors ? Math.max(analysisWindowSeconds, repeatWindowSeconds) : analysisWindowSeconds;
+    return now - retentionSeconds * 1000;
+  }
+
   private prune(now: number): void {
-    const cutoff = now - Math.max(this.config.analysisWindowSeconds, this.config.repeatWindowSeconds) * 1000;
+    const cutoff = this.retentionCutoff(now);
     this.anomalies = this.anomalies.filter((item) => item.timestamp >= cutoff).slice(-MAX_EVENTS);
   }
 }
 
 function parseLine(raw: string): {
   pluginName: string;
+  signatureSource: string | string[];
   severity: AnomalySeverity | undefined;
   message: string;
   loggedAt: number | undefined;
@@ -162,12 +199,30 @@ function parseLine(raw: string): {
   }
   const explicit = tokens.find((token) => LEVEL.test(token));
   const bare = /^(ERROR|WARN|WARNING|INFO|DEBUG|TRACE|SUCCESS)(?::|\s+-)\s*/i.exec(rest);
-  const level = (explicit ?? bare?.[1])?.toUpperCase();
   if (bare) {
     rest = rest.slice(bare[0].length);
   }
   const candidates = tokens.filter((token) => !LEVEL.test(token) && !/^\d/.test(token) && !/^homebridge$/i.test(token));
-  const pluginName = candidates.length === 1 && /^[\w@ .:/-]{1,100}$/.test(candidates[0] ?? '') ? candidates[0] ?? 'unknown' : 'unknown';
+  const source = candidates.length === 1 ? candidates[0] : undefined;
+  // Ciao logs this warning directly to the console, outside Homebridge's logger.
+  const ciaoWarning = CIAO_SOCKET_WARNING.test(rest);
+  const pluginName = source && /^[\w@ .:/-]{1,100}$/.test(source) ? source
+    : candidates.length === 0 && ciaoWarning ? 'ciao' : 'unknown';
+  const signatureSource = candidates.length > 1 ? candidates : source ?? pluginName;
+  const level = (explicit ?? bare?.[1])?.toUpperCase() ?? (ciaoWarning ? 'WARN' : recognizeNodeError(rest) ?? readAnsiLevel(raw, rest));
+  const severity = level === 'ERROR' ? 'error' : level === 'WARN' || level === 'WARNING' ? 'warning' : undefined;
+  return { pluginName, signatureSource, severity, message: rest, loggedAt: severity ? parseLogTimestamp(tokens[0]) : undefined };
+}
+
+function recognizeNodeError(message: string): 'ERROR' | undefined {
+  const systemCode = EMBEDDED_SYSTEM_ERROR.exec(message)?.[1];
+  if (NODE_EXCEPTION.test(message) || (systemCode && SYSTEM_ERROR_CODES.has(systemCode))) {
+    return 'ERROR';
+  }
+  return undefined;
+}
+
+function readAnsiLevel(raw: string, message: string): 'ERROR' | 'WARN' | undefined {
   // Homebridge wraps the message (not timestamp/source) in ANSI red/yellow.
   const escape = String.fromCharCode(27);
   const nativeLevel = ['31', '33'].find((color) => {
@@ -178,11 +233,9 @@ function parseLine(raw: string): {
     }
     const colored = raw.slice(start + prefix.length);
     return (colored.endsWith(`${escape}[39m`) || colored.endsWith(`${escape}[0m`))
-      && stripVTControlCharacters(colored).trim() === rest;
+      && stripVTControlCharacters(colored).trim() === message;
   });
-  const severity = level === 'ERROR' || (!level && nativeLevel === '31') ? 'error'
-    : level === 'WARN' || level === 'WARNING' || (!level && nativeLevel === '33') ? 'warning' : undefined;
-  return { pluginName, severity, message: rest, loggedAt: severity ? parseLogTimestamp(tokens[0]) : undefined };
+  return nativeLevel === '31' ? 'ERROR' : nativeLevel === '33' ? 'WARN' : undefined;
 }
 
 function parseLogTimestamp(value: string | undefined): number | undefined {

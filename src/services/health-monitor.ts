@@ -207,10 +207,10 @@ export class HealthMonitor {
       return undefined;
     }
     if (anomaly.severity === 'error' || (this.config.monitorWarnings && !this.config.separateWarningSensor)) {
-      this.lastCountedAt = anomaly.timestamp;
+      this.lastCountedAt = Math.max(this.lastCountedAt ?? anomaly.timestamp, anomaly.timestamp);
     }
     if (anomaly.severity === 'warning') {
-      this.lastWarningAt = anomaly.timestamp;
+      this.lastWarningAt = Math.max(this.lastWarningAt ?? anomaly.timestamp, anomaly.timestamp);
     }
     return anomaly;
   }
@@ -251,7 +251,7 @@ export class HealthMonitor {
       this.warningActive = false;
       this.analyzer.reset('warning');
       this.lastWarningAt = undefined;
-    } else if (!warningQuiet && this.config.separateWarningSensor && snapshot.anomalies.filter((item) => item.severity === 'warning').length >= this.config.warningThreshold) {
+    } else if (!warningQuiet && snapshot.warningAlertActive) {
       if (!this.warningActive) {
         this.log.warn('Health Monitor warning alert active.');
       }

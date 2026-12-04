@@ -58,17 +58,55 @@ describe('LogAnalyzer', () => {
     expect(analyzer.snapshot(3_000).anomalyCount).toBe(0);
   });
 
-  it('activates the alert when the threshold is reached', () => {
+  it('activates the alert when one error signature reaches the threshold', () => {
     const analyzer = new LogAnalyzer(config);
 
-    analyzer.ingest('[homebridge-a] [ERROR] first', 1_000);
-    analyzer.ingest('[homebridge-a] [ERROR] second', 2_000);
-    analyzer.ingest('[homebridge-a] [ERROR] third', 3_000);
+    analyzer.ingest('[homebridge-a] [ERROR] lost connection', 1_000);
+    analyzer.ingest('[homebridge-b] [ERROR] lost connection', 2_000);
+    analyzer.ingest('[homebridge-a] [ERROR] failed to write', 3_000);
+    analyzer.ingest('[homebridge-a] [ERROR] lost connection', 4_000);
 
-    expect(analyzer.snapshot(4_000)).toMatchObject({
-      anomalyCount: 3,
-      alertActive: true,
+    expect(analyzer.snapshot(4_000)).toMatchObject({ anomalyCount: 4, alertActive: false });
+    analyzer.ingest('[homebridge-a] [ERROR] lost connection', 5_000);
+    expect(analyzer.snapshot(5_000)).toMatchObject({ anomalyCount: 5, alertActive: true });
+  });
+
+  it('uses the analysis window and aggregates different errors when grouping is off', () => {
+    const analyzer = new LogAnalyzer({ ...config, groupRepeatedErrors: false, repeatWindowSeconds: 30 });
+
+    analyzer.ingest('[homebridge-a] [ERROR] lost connection', 1_000);
+    analyzer.ingest('[homebridge-a] [ERROR] access denied', 50_000);
+    analyzer.ingest('[homebridge-b] [ERROR] failed to write', 100_000);
+
+    expect(analyzer.snapshot(100_000)).toMatchObject({ anomalyCount: 3, alertActive: true });
+  });
+
+  it('uses log timestamps to expire occurrences that arrive in the same scan', () => {
+    const analyzer = new LogAnalyzer({ ...config, errorThreshold: 2 });
+    const now = Date.parse('2026-12-04T10:04:00Z');
+
+    analyzer.ingest('[2026-12-04T10:01:00Z] [Hue] [ERROR] lost connection', now);
+    analyzer.ingest('[2026-12-04T10:04:00Z] [Hue] [ERROR] lost connection', now);
+    expect(analyzer.snapshot(now)).toMatchObject({ anomalyCount: 2, alertActive: false });
+
+    const repeated = analyzer.ingest('[2026-12-04T10:02:30Z] [Hue] [ERROR] lost connection', now);
+    expect(repeated).toMatchObject({
+      occurrences: 2,
+      firstOccurrence: Date.parse('2026-12-04T10:02:30Z'),
+      lastOccurrence: now,
     });
+    expect(analyzer.snapshot(now).alertActive).toBe(true);
+    expect(analyzer.snapshot(now + 30_001).alertActive).toBe(false);
+  });
+
+  it('applies the per-plugin threshold to a signature when grouping is on', () => {
+    const analyzer = new LogAnalyzer({ ...config, errorThreshold: 10, pluginErrorThreshold: 2 });
+
+    analyzer.ingest('[homebridge-a] [ERROR] lost connection', 1_000);
+    analyzer.ingest('[homebridge-a] [ERROR] failed to write', 2_000);
+    expect(analyzer.snapshot(2_000).alertActive).toBe(false);
+    analyzer.ingest('[homebridge-a] [ERROR] lost connection', 3_000);
+    expect(analyzer.snapshot(3_000).alertActive).toBe(true);
   });
 
   it('prunes anomalies outside the rolling window', () => {
@@ -100,6 +138,49 @@ describe('conservative levels and diagnostics', () => {
   it.each(['ERROR: failed', '[ERROR] failed', '\u001b[31mfailed\u001b[39m'])('detects level format %s', (message) => {
     const analyzer = new LogAnalyzer(config);
     expect(analyzer.ingest(`[homebridge-test] ${message}`)?.severity).toBe('error');
+  });
+
+  it.each([
+    '[Hue] TypeError: invalid data from bridge',
+    '[Hue] RangeError [ERR_OUT_OF_RANGE]: invalid brightness',
+    '[Hue] Bridge request failed: Error: connect ECONNREFUSED 127.0.0.1:8080',
+    '[Hue] Discovery failed - Error: getaddrinfo EAI_AGAIN bridge.local',
+  ])('recognizes structured plain-text exceptions: %s', (line) => {
+    const analyzer = new LogAnalyzer(config);
+    expect(analyzer.ingest(line)?.severity).toBe('error');
+  });
+
+  it.each([
+    '[Hue] Last error reset',
+    '[Hue] Network check: ECONNREFUSED is an expected result',
+    '[Hue] Bridge response: Error: ENO_SUCH_STATUS 127.0.0.1:8080',
+    '[Hue] [INFO] TypeError: sample from documentation',
+    '[Hue] [DEBUG] Request failed: Error: connect ECONNREFUSED 127.0.0.1:8080',
+    '    at doSend (node:dgram:880:16)',
+  ])('leaves unclassified and informational text out of the counters: %s', (line) => {
+    const analyzer = new LogAnalyzer(config);
+    expect(analyzer.ingest(line)).toBeUndefined();
+  });
+
+  it('uses explicit levels first and recognizes unmarked ciao warnings', () => {
+    const analyzer = new LogAnalyzer(config);
+    const message = "Encountered MDNS socket error on socket 'tun0' : Error: send ENODEV 224.0.0.251:5353";
+
+    expect(analyzer.ingest(message, 1_000)).toMatchObject({ severity: 'warning', pluginName: 'ciao' });
+    expect(analyzer.ingest(`[INFO] ${message}`, 2_000)).toBeUndefined();
+    expect(analyzer.ingest(`[ERROR] ${message}`, 3_000)).toMatchObject({ severity: 'error' });
+    expect(analyzer.ingest(`[Hue] [WARN] TypeError: bridge request failed`, 4_000)).toMatchObject({ severity: 'warning' });
+  });
+
+  it('counts identical plain exceptions without assigning them to a plugin', () => {
+    const analyzer = new LogAnalyzer({ ...config, errorThreshold: 2 });
+
+    analyzer.ingest('TypeError: invalid response', 1_000);
+    analyzer.ingest('TypeError: invalid response', 2_000);
+    expect(analyzer.snapshot(2_000)).toMatchObject({
+      alertActive: true,
+      plugins: [{ pluginName: 'unknown', severity: 'UNKNOWN' }],
+    });
   });
 
   it.each([

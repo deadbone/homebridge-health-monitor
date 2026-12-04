@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.3-beta.1
+
+**English**
+
+- Recognize ciao mDNS socket warnings and structured Node.js exceptions or system errors in plain-text logs.
+- With grouping enabled, trigger each sensor when one anomaly repeats enough times in the repetition window. Disable grouping to count all eligible anomalies in the analysis window.
+
+**Français**
+
+- Reconnaître les avertissements de socket mDNS de ciao et les exceptions ou erreurs système structurées de Node.js dans les journaux en texte brut.
+- Avec le regroupement activé, déclencher chaque capteur lorsqu’une même anomalie atteint son seuil dans la fenêtre des répétitions. Désactiver le regroupement pour compter toutes les anomalies admissibles dans la fenêtre d’analyse.
+
 ## 0.3.2
 
 **English**

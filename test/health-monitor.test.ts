@@ -170,14 +170,16 @@ describe('HealthMonitor integration', () => {
 
   it('detects errors, resets once, and does not reactivate using pre-reset evidence', async () => {
     const { monitor, path, statuses } = await setup({ threshold: 2 });
+    const failure = '[homebridge-test] [ERROR] failed to connect\n';
     monitor.start();
     await vi.waitFor(() => { expect(statuses.at(-1)?.monitoring).toBe('OPERATIONAL'); });
-    await appendFile(path, '[homebridge-test] [ERROR] first\n[homebridge-test] [ERROR] second\n');
+    await appendFile(path, failure.repeat(2));
     await vi.waitFor(() => { expect(statuses.at(-1)?.active).toBe(true); });
     await vi.waitFor(() => { expect(statuses.at(-1)?.active).toBe(false); });
-    await appendFile(path, '[homebridge-test] [ERROR] third\n');
-    await wait(60);
-    expect(statuses.at(-1)?.active).toBe(false);
+    await appendFile(path, failure);
+    await vi.waitFor(() => {
+      expect(statuses.at(-1)).toMatchObject({ active: false, snapshot: { anomalyCount: 1 } });
+    });
   });
 
   it('keeps the existing alert during an outage and reports unknown diagnostics', async () => {
@@ -201,7 +203,7 @@ describe('HealthMonitor integration', () => {
     const { monitor, path, historyPath, statuses, log } = await setup({ badHistory: true });
     monitor.start();
     await vi.waitFor(() => { expect(statuses.at(-1)?.monitoring).toBe('OPERATIONAL'); });
-    await appendFile(path, '[homebridge-test] [ERROR] first\n[homebridge-test] [ERROR] second\n');
+    await appendFile(path, '[homebridge-test] [ERROR] failed to connect\n'.repeat(2));
     await vi.waitFor(() => { expect(statuses.at(-1)?.active).toBe(true); });
     expect(statuses.at(-1)?.snapshot.anomalyCount).toBe(2);
     await vi.waitFor(() => { expect(log.warn).toHaveBeenCalledWith('Health Monitor cannot save anomaly history; log monitoring continues.'); });
@@ -214,17 +216,44 @@ describe('HealthMonitor integration', () => {
   });
 
   it('separates warning thresholds from error thresholds', async () => {
-    const { monitor, path, statuses } = await setup({ separate: true });
+    const { monitor, path, statuses } = await setup({ separate: true, config: { resetAfterSeconds: 0.3 } });
     monitor.start();
     await vi.waitFor(() => { expect(statuses.at(-1)?.monitoring).toBe('OPERATIONAL'); });
-    await appendFile(path, '[homebridge-test] [WARN] first\n');
-    await wait(30);
-    expect(statuses.at(-1)).toMatchObject({ active: false, warningActive: false });
-    await appendFile(path, '[homebridge-test] [WARNING] second\n');
+    await appendFile(path, '[homebridge-test] [WARN] retrying\n');
+    await vi.waitFor(() => {
+      const status = statuses.at(-1);
+      expect(status?.snapshot.anomalies).toHaveLength(1);
+      expect(status).toMatchObject({ active: false, warningActive: false });
+    });
+    await appendFile(path, '[homebridge-test] [WARNING] retrying\n');
     await vi.waitFor(() => { expect(statuses.at(-1)).toMatchObject({ active: false, warningActive: true }); });
     await appendFile(path, '[homebridge-test] [ERROR] failed\n');
     await vi.waitFor(() => { expect(statuses.at(-1)).toMatchObject({ active: true, warningActive: true }); });
     await vi.waitFor(() => { expect(statuses.at(-1)).toMatchObject({ active: false, warningActive: false }); });
+  });
+
+  it('alerts on the fifth plain mDNS warning for the same interface', async () => {
+    const { monitor, path, statuses } = await setup({
+      separate: true,
+      threshold: 3,
+      config: { monitorWarnings: true, warningThreshold: 5, resetAfterSeconds: 10 },
+    });
+    const warning = "Encountered MDNS socket error on socket 'tun0' : Error: send ENODEV 224.0.0.251:5353\n"
+      + '    at doSend (node:dgram:880:16)\n';
+    monitor.start();
+    await vi.waitFor(() => { expect(statuses.at(-1)?.monitoring).toBe('OPERATIONAL'); });
+
+    await appendFile(path, warning.repeat(4) + warning.replace('tun0', 'eth0'));
+    await vi.waitFor(() => {
+      const status = statuses.at(-1);
+      expect(status?.snapshot.anomalies).toHaveLength(5);
+      expect(status).toMatchObject({ active: false, warningActive: false });
+    });
+
+    await appendFile(path, warning);
+    await vi.waitFor(() => {
+      expect(statuses.at(-1)).toMatchObject({ active: false, warningActive: true });
+    });
   });
 
   it('waits for a pending write on shutdown and never starts a concurrent poll', async () => {
