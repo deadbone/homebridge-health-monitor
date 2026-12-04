@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.4
+
+**English**
+
+- Add a transparent 100 × 100 PNG for Homebridge UI icon requests.
+- Clarify how log timestamps determine alert windows and the timestamps in local history.
+
+**Français**
+
+- Fournir un PNG transparent de 100 × 100 px pour les demandes d’icône dans Homebridge UI.
+- Préciser comment les horodatages du journal déterminent les fenêtres d’alerte et les dates de l’historique local.
+
 ## 0.3.3
 
 **English**
