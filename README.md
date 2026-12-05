@@ -1,6 +1,6 @@
 # Homebridge Health Monitor
 
-![Homebridge Health Monitor icon](assets/plugin-icon.png)
+
 
 Homebridge Health Monitor watches the configured Homebridge log file and exposes a HomeKit sensor named `Homebridge Health Monitor`.
 
