@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.6-beta.0
+
+**English**
+
+- Update the development environment to Homebridge 2.5.1, TypeScript 6, Vitest 5 and ESLint 10.17.0. Update the indirect dependency cross-spawn to 7.1.2.
+- Declare Node.js types for compilation and type the cached accessory test fixture. HomeKit behavior is unchanged.
+
+**Français**
+
+- Mettre à jour l’environnement de développement avec Homebridge 2.5.1, TypeScript 6, Vitest 5 et ESLint 10.17.0. La dépendance indirecte cross-spawn passe en 7.1.2.
+- Déclarer les types Node.js pour la compilation et préciser le type de l’accessoire en cache utilisé dans les tests. Le comportement HomeKit reste inchangé.
+
 ## 0.3.5
 
 **English**

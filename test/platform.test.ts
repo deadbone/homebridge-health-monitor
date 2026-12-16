@@ -116,7 +116,7 @@ describe('HealthMonitorPlatform', () => {
     const staleAccessory = {
       UUID: 'stale',
       displayName: 'Stale Health Monitor',
-    } as PlatformAccessory;
+    } satisfies Pick<PlatformAccessory, 'UUID' | 'displayName'>;
     const expectedAccessory = {
       UUID: 'expected',
       displayName: 'Cached Health Monitor',
@@ -162,7 +162,7 @@ describe('HealthMonitorPlatform', () => {
     const platform = new HealthMonitorPlatform(log, { platform: 'HealthMonitor', errorSensorType: 'leak' }, api);
 
     platform.configureAccessory(expectedAccessory);
-    platform.configureAccessory(staleAccessory);
+    platform.configureAccessory(staleAccessory as unknown as PlatformAccessory);
 
     handlers.get('didFinishLaunching')?.();
 
