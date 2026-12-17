@@ -23,8 +23,7 @@ The plugin is intentionally small. It reads only the configured Homebridge log f
 
 ## Compatibility
 
-- Homebridge: `^1.6.0 || ^2.0.0`
-- Node.js: `>=22.12.0`. Node.js 26 requires Homebridge 2.5.0 or later.
+- Check `engines` in [`package.json`](https://github.com/deadbone/homebridge-health-monitor/blob/main/package.json) for supported Homebridge and Node.js releases. Use a Node.js release supported by your Homebridge installation.
 
 This plugin does not require Homebridge UI. Homebridge UI is only used to render the configuration schema when it is installed.
 
@@ -96,7 +95,7 @@ In Eve, **Contact Detected = Yes** means the sensor is **closed** and no alert i
 
 **Leak notifications may play a sound even when Do Not Disturb is on.** For contact sensors, use Activity Notifications in the accessory settings in Apple Home. Your iPhone Focus settings determine when notifications can interrupt you. [Apple Home notifications](https://support.apple.com/en-us/105042) · [Apple critical alerts](https://support.apple.com/en-us/108781)
 
-**Upgrading from 0.1.x:** Homebridge replaces existing leak sensors with contact sensors at the first restart on 0.2.0 if their type is omitted. Set the relevant type to `leak` before that restart to keep its existing accessory and automations. Changing either type later replaces that accessory at restart. Set up its activity notifications again and recreate any automations that referenced the previous sensor.
+**Upgrading an existing leak sensor.** If the sensor type is omitted, Homebridge replaces it with a contact sensor on restart. Set the relevant type to `leak` before that restart to keep its existing accessory and automations. Changing either type later replaces that accessory at restart. Set up its activity notifications again and recreate any automations that referenced the previous sensor.
 
 ## Log File Source
 
@@ -174,7 +173,7 @@ With `separateWarningSensor: false`, `monitorWarnings` controls whether the main
 
 `StatusActive` reports whether monitoring is operational. `StatusFault` reports unavailable/reconnecting monitoring, independently of `LeakDetected`. Disabled monitoring has StatusActive=false without claiming a reader fault. The four detailed monitoring states stay in internal diagnostics; Apple Home may not display optional characteristics consistently. No log message or source name is sent to HomeKit.
 
-History schema version 1 remains readable, including older records without occurrence fields. Records contain observation time, severity, source, a limited/redacted message, count, first and last occurrence. Repeated groups are updated while their first occurrence remains within the rolling window; after it expires, a new record can overlap earlier grouped observations. Do not sum grouped history counts as a lifetime total. Writes are serialized, use a private temporary file and atomic rename, and corrupted/oversized history is recovered with a warning. A history write failure does not stop detection. Common credentials, URLs and emails are redacted; arbitrary log text cannot be guaranteed free of secrets. History stays local, with owner-only file permissions and messages limited to 500 characters.
+The history reader accepts older records without occurrence fields. Records contain observation time, severity, source, a limited/redacted message, count, first and last occurrence. Repeated groups are updated while their first occurrence remains within the rolling window; after it expires, a new record can overlap earlier grouped observations. Do not sum grouped history counts as a lifetime total. Writes are serialized, use a private temporary file and atomic rename, and corrupted/oversized history is recovered with a warning. A history write failure does not stop detection. Common credentials, URLs and emails are redacted; arbitrary log text cannot be guaranteed free of secrets. History stays local, with owner-only file permissions and messages limited to 500 characters.
 
 ## Monitoring limits
 
@@ -262,8 +261,7 @@ Le plugin reste volontairement simple. Il lit uniquement le fichier de log Homeb
 
 ## Compatibilité
 
-- Homebridge : `^1.6.0 || ^2.0.0`
-- Node.js : `>=22.12.0`. Node.js 26 nécessite Homebridge 2.5.0 ou une version ultérieure.
+- Consultez `engines` dans [`package.json`](https://github.com/deadbone/homebridge-health-monitor/blob/main/package.json) pour connaître les versions de Homebridge et de Node.js prises en charge. Choisissez une version de Node.js compatible avec votre installation Homebridge.
 
 Homebridge UI n'est pas obligatoire. Il sert seulement à afficher le schéma de configuration lorsqu'il est installé.
 
@@ -335,7 +333,7 @@ Dans Eve, **« Contact détecté : Oui »** signifie que le capteur est **fermé
 
 **Une notification de fuite peut sonner même si « Ne pas déranger » est activé.** Pour un capteur de contact, utilisez les notifications d’activité dans les réglages de l’accessoire dans Maison. Les réglages de concentration de l’iPhone déterminent quand ces notifications peuvent vous interrompre. [Notifications dans Maison](https://support.apple.com/fr-fr/105042) · [Alertes critiques Apple](https://support.apple.com/fr-fr/108781)
 
-**Mise à jour depuis la version 0.1.x.** Au premier redémarrage avec la version 0.2.0, Homebridge remplace les capteurs de fuite existants par des capteurs de contact si leur type est omis. Sélectionnez `leak` avant ce redémarrage pour conserver le capteur concerné et ses automatisations. Tout changement de type ultérieur remplace l’accessoire au redémarrage. Il faut alors reconfigurer ses notifications d’activité et recréer les automatisations qui utilisaient l’ancien capteur.
+**Mise à jour avec un capteur de fuite existant.** Au redémarrage, Homebridge remplace les capteurs de fuite existants par des capteurs de contact si leur type est omis. Sélectionnez `leak` avant ce redémarrage pour conserver le capteur concerné et ses automatisations. Tout changement de type ultérieur remplace l’accessoire au redémarrage. Il faut alors reconfigurer ses notifications d’activité et recréer les automatisations qui utilisaient l’ancien capteur.
 
 ## Source du fichier de log
 
@@ -413,7 +411,7 @@ Avec `separateWarningSensor: false`, `monitorWarnings` détermine si le capteur 
 
 `StatusActive` indique si la surveillance est opérationnelle. `StatusFault` signale une surveillance indisponible/en reconnexion, indépendamment de `LeakDetected`. Une surveillance désactivée a StatusActive=false, sans prétendre à une panne de lecture. Les quatre états détaillés restent internes ; Apple Maison n’affiche pas nécessairement toutes les caractéristiques optionnelles. Aucun message ni nom de source issu des logs n’est envoyé à HomeKit.
 
-L’historique conserve le schéma version 1 et lit les anciens enregistrements sans compteurs. Chaque entrée contient l’heure d’observation, la gravité, la source, un message limité/expurgé, le nombre d’occurrences et les premières/dernières dates. Un groupe est mis à jour tant que sa première occurrence reste dans la fenêtre glissante ; ensuite, un nouveau groupe peut recouvrir des observations précédentes. Les compteurs d’historique ne doivent pas être additionnés comme un total cumulatif. Les écritures sont sérialisées, avec fichier temporaire privé et renommage atomique. Un fichier corrompu/trop grand est récupéré avec avertissement. Un échec d’écriture n’interrompt pas la détection. Les secrets courants, URL et adresses e-mail sont expurgés, sans garantie absolue pour tout texte libre. L’historique reste local, lisible uniquement par son propriétaire, avec des messages de 500 caractères maximum.
+L’historique reste compatible avec les anciens enregistrements sans compteurs. Chaque entrée contient l’heure d’observation, la gravité, la source, un message limité/expurgé, le nombre d’occurrences et les premières/dernières dates. Un groupe est mis à jour tant que sa première occurrence reste dans la fenêtre glissante ; ensuite, un nouveau groupe peut recouvrir des observations précédentes. Les compteurs d’historique ne doivent pas être additionnés comme un total cumulatif. Les écritures sont sérialisées, avec fichier temporaire privé et renommage atomique. Un fichier corrompu/trop grand est récupéré avec avertissement. Un échec d’écriture n’interrompt pas la détection. Les secrets courants, URL et adresses e-mail sont expurgés, sans garantie absolue pour tout texte libre. L’historique reste local, lisible uniquement par son propriétaire, avec des messages de 500 caractères maximum.
 
 ## Limites de surveillance
 
@@ -478,9 +476,9 @@ Le plugin est conçu en tenant compte des attentes Homebridge Verified, mais ce 
 
 ## Compatibility references / Références de compatibilité
 
-- [Homebridge Node.js support policy](https://github.com/homebridge/homebridge/wiki/How-To-Update-Node.js): Homebridge supports Node.js 22.12.0 and later in the 22.x line, and Node.js 24.x and 26.x.
-- [Homebridge 1.6.0 dependencies](https://github.com/homebridge/homebridge/blob/v1.6.0/package.json) and [HAP 0.11 Leak Sensor definitions](https://github.com/homebridge/HAP-NodeJS/blob/v0.11.0/src/lib/definitions/ServiceDefinitions.ts): StatusActive and StatusFault are optional standard Leak Sensor characteristics.
-- [Homebridge 1.6 logger](https://github.com/homebridge/homebridge/blob/v1.6.0/src/logger.ts): native severity colors are applied to the message; plain text is not guaranteed to contain a severity field.
-- [Node.js StringDecoder](https://nodejs.org/docs/latest-v22.x/api/string_decoder.html): incremental UTF-8 decoding preserves characters split across reads.
+- [Homebridge Node.js support policy](https://github.com/homebridge/homebridge/wiki/How-To-Update-Node.js)
+- [Homebridge dependencies](https://github.com/homebridge/homebridge/blob/latest/package.json) and [HAP Leak Sensor definitions](https://github.com/homebridge/HAP-NodeJS/blob/latest/src/lib/definitions/ServiceDefinitions.ts): StatusActive and StatusFault are optional standard Leak Sensor characteristics.
+- [Homebridge logger](https://github.com/homebridge/homebridge/blob/latest/src/logger.ts): native severity colors are applied to the message; plain text is not guaranteed to contain a severity field.
+- [Node.js StringDecoder](https://nodejs.org/api/string_decoder.html): incremental UTF-8 decoding preserves characters split across reads.
 
-Les plages de versions déclarées restent inchangées. La compatibilité des API a été contrôlée sur Homebridge 1.6/HAP 0.11 et sur Homebridge 2/HAP 2 ; cela ne remplace pas un essai sur une installation réelle et dans Apple Maison.
+La compatibilité des API a été contrôlée avec Homebridge et HAP. Un essai sur une installation réelle avec Apple Maison reste nécessaire.

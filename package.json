@@ -2,10 +2,10 @@
   "name": "homebridge-health-monitor",
   "displayName": "Homebridge Health Monitor",
   "type": "module",
-  "version": "0.3.6",
+  "version": "0.3.7",
   "private": false,
   "description": "Homebridge plugin that monitors the Homebridge log file and exposes health anomalies through configurable HomeKit contact or leak sensors.",
-  "author": "Thierry Lubrez",
+  "author": "deadbone",
   "license": "Apache-2.0",
   "homepage": "https://github.com/deadbone/homebridge-health-monitor#readme",
   "repository": {

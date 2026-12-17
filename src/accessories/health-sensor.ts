@@ -19,7 +19,7 @@ export class HealthSensorAccessory {
     const { Characteristic, Service } = this.platform.api.hap;
     this.accessory
       .getService(Service.AccessoryInformation)
-      ?.setCharacteristic(Characteristic.Manufacturer, 'Thierry Lubrez')
+      ?.setCharacteristic(Characteristic.Manufacturer, 'Homebridge Health Monitor')
       .setCharacteristic(Characteristic.Model, 'Homebridge Health Monitor')
       .setCharacteristic(Characteristic.SerialNumber, role);
 
